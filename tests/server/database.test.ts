@@ -159,6 +159,20 @@ describe("transaksi", () => {
     expect(await count("users")).toBe(0);
   });
 
+  it("query yang mengantre di belakang transaksi menerima hasilnya sendiri", async () => {
+    for (let round = 0; round < 20; round++) {
+      const waiting = await db.transaction(async (tx) => {
+        await tx.query("SELECT 1");
+        const queries = [1, 2, 3].map((n) => db.query<{ n: number }>("SELECT $1::int AS n", [n]));
+        // Beri waktu supaya ketiganya sampai di database sebelum transaksi ditutup.
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return { queries };
+      });
+      const results = await Promise.all(waiting.queries);
+      expect(results.map(({ rows }) => rows)).toEqual([[{ n: 1 }], [{ n: 2 }], [{ n: 3 }]]);
+    }
+  });
+
   it("nilai dikirim sebagai parameter, bukan bagian dari SQL", async () => {
     const nasty = "'); DROP TABLE users; --";
     await db.query(addUser, [nasty, "contoh@example.com"]);

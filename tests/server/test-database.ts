@@ -5,10 +5,38 @@ import { STAGING } from "../../scripts/migrate.mjs";
 
 export const APP_USER = "pcpm41_stg_app";
 
+type QueryQueue = {
+  enqueue(handlerId: number, message: Uint8Array, onData: (data: Uint8Array) => void): Promise<number>;
+};
+
+/** Potongan satu query berparameter: Parse, Bind, Describe, Execute, Close. Penutupnya Sync. */
+const QUERY_PARTS = new Set([..."PBDEC"].map((letter) => letter.charCodeAt(0)));
+
+/**
+ * Semua koneksi PGlite berbagi satu sesi, dan pglite-socket mengantrekan tiap potongan query sendiri-sendiri.
+ * Akibatnya query serentak bisa menerima hasil milik koneksi lain, atau hasil kosong. Di sini potongannya
+ * dikumpulkan dulu supaya satu query dikirim utuh. Postgres asli tidak butuh ini: tiap koneksi punya sesi sendiri.
+ */
+function keepQueriesWhole(socket: PGLiteSocketServer): void {
+  const queue = (socket as unknown as { queryQueue: QueryQueue }).queryQueue;
+  const enqueue = queue.enqueue.bind(queue);
+  const waiting = new Map<number, Uint8Array[]>();
+  queue.enqueue = async (handlerId, message, onData) => {
+    const parts = [...(waiting.get(handlerId) ?? []), message];
+    if (QUERY_PARTS.has(message[0]!)) {
+      waiting.set(handlerId, parts);
+      return 0;
+    }
+    waiting.delete(handlerId);
+    return enqueue(handlerId, new Uint8Array(Buffer.concat(parts)), onData);
+  };
+}
+
 /** Postgres di dalam memori (PGlite) yang disambung lewat jaringan seperti database sungguhan. Tanpa Docker. */
 export async function startTestDatabase() {
   const pglite = await PGlite.create();
   const socket = new PGLiteSocketServer({ db: pglite, host: "127.0.0.1", port: 0, maxConnections: 10 });
+  keepQueriesWhole(socket);
   await socket.start();
   const url = `postgresql://postgres:uji@${socket.getServerConn()}/${STAGING.database}`;
   let stopped: Promise<void> | undefined;
