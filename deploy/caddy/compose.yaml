@@ -1,0 +1,34 @@
+# Satu Caddy untuk staging dan produksi, karena port 80 dan 443 hanya bisa dipakai satu program.
+# Dipasang sendiri di ~/buku-angkatan-caddy, tidak ikut GitHub Actions. Caranya ada di deploy/README.md.
+name: buku-angkatan-caddy
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      STG_DOMAIN: ${STG_DOMAIN:?isi STG_DOMAIN di .env}
+      STG_PROXY_KEY: ${STG_PROXY_KEY:?isi STG_PROXY_KEY di .env}
+      PROD_DOMAIN: ${PROD_DOMAIN:?isi PROD_DOMAIN di .env}
+      PROD_PROXY_KEY: ${PROD_PROXY_KEY:?isi PROD_PROXY_KEY di .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [caddy]
+    mem_limit: 100m
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  caddy:
+    name: buku-angkatan-caddy
+    external: true
+
+volumes:
+  # Sertifikat HTTPS, dibuat oleh Caddy staging yang lama. Jangan dihapus: Let's Encrypt membatasi permintaan baru.
+  caddy-data:
+    name: buku-angkatan_caddy-data
+    external: true
+  caddy-config:

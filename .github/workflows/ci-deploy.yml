@@ -1,0 +1,88 @@
+name: CI dan deploy
+
+# uat -> staging, main -> produksi. Produksi baru jalan setelah variabel DEPLOY_PRODUCTION diisi "true".
+# Persiapan server dan secret ada di deploy/README.md.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, uat]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      # Yang dikirim ke server persis berkas yang lolos pemeriksaan ini.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: server
+          path: dist/server.cjs
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    needs: check
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/uat' ||
+      (github.ref == 'refs/heads/main' && vars.DEPLOY_PRODUCTION == 'true'))
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref == 'refs/heads/main' && 'production' || 'staging' }}
+    # Deploy tidak dibatalkan di tengah jalan; yang berikutnya menunggu.
+    concurrency:
+      group: deploy-${{ github.ref }}
+    env:
+      SERVER_DIR: ${{ github.ref == 'refs/heads/main' && 'buku-angkatan-prod' || 'buku-angkatan' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: server
+          path: dist
+      - name: Siapkan SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS }}
+        run: |
+          for name in EC2_HOST EC2_SSH_KEY EC2_KNOWN_HOSTS; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name belum diisi. Lihat deploy/README.md."
+              exit 1
+            fi
+          done
+          umask 077
+          mkdir -p ~/.ssh
+          # Secret yang ditempel dari Windows bisa membawa \r, dan itu merusak kunci SSH.
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy
+          printf '%s\n' "$EC2_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CONFIG
+          Host ec2
+            HostName $EC2_HOST
+            User ubuntu
+            IdentityFile ~/.ssh/deploy
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            ConnectTimeout 15
+          CONFIG
+      - name: Kirim ke EC2
+        run: |
+          if ! ssh ec2 "test -f $SERVER_DIR/.env"; then
+            echo "::error::Tidak bisa masuk ke EC2, atau ~/$SERVER_DIR/.env belum ada. Lihat deploy/README.md."
+            exit 1
+          fi
+          scp deploy/compose.yaml deploy/Dockerfile deploy/.dockerignore deploy/update.sh dist/server.cjs "ec2:$SERVER_DIR/"
+      - name: Jalankan versi baru
+        run: ssh ec2 "bash $SERVER_DIR/update.sh"

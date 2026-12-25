@@ -1,0 +1,37 @@
+# Backend di EC2, dipakai staging (~/buku-angkatan) dan produksi (~/buku-angkatan-prod). Bedanya hanya isi .env.
+# Nama project sengaja tidak ditulis: Compose memakai nama foldernya, jadi keduanya tidak bertabrakan.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "8787"
+      CACHE_DIR: /data
+      CLIENT_IP_HEADER: X-Real-IP
+    volumes:
+      - app-data:/data
+    networks:
+      default:
+      db:
+      caddy:
+        # buku-angkatan-app atau buku-angkatan-prod-app, dipakai di caddy/Caddyfile.
+        aliases: ["${COMPOSE_PROJECT_NAME}-app"]
+    # VM ini juga menjalankan Postgres milik aplikasi lain, jadi pemakaian memori dibatasi.
+    mem_limit: 200m
+    logging:
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  # Dibuat sekali dengan `docker network create`, lalu container Postgres disambungkan ke sini.
+  db:
+    name: buku-angkatan-db
+    external: true
+  # Dibuat oleh update.sh bila belum ada.
+  caddy:
+    name: buku-angkatan-caddy
+    external: true
+
+volumes:
+  app-data:

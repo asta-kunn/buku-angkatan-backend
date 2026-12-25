@@ -1,0 +1,12 @@
+node_modules/
+dist/
+
+# Data sheet terakhir di laptop.
+.cache/
+
+# Secret lokal. Contohnya ada di .env.example.
+.env
+.env.*
+!.env.example
+
+*.log

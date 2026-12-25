@@ -1,0 +1,32 @@
+# Dipakai kedua alamat di bawah. Isian: {args[0]} server tujuan, {args[1]} kunci rahasia dari Cloudflare.
+(backend) {
+	# Terbuka, untuk memeriksa apakah server dan database hidup.
+	handle /api/status {
+		reverse_proxy {args[0]} {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Selain itu hanya dari Cloudflare, yang membawa kunci rahasia. Karena kuncinya benar,
+	# IP pengunjung yang dikirimnya bisa dipercaya.
+	@cloudflare header X-Proxy-Key {args[1]}
+	handle @cloudflare {
+		reverse_proxy {args[0]} {
+			header_up X-Real-IP {header.X-Visitor-IP}
+			header_up -X-Proxy-Key
+		}
+	}
+
+	handle {
+		respond 403
+	}
+}
+
+# Caddy mengurus sertifikat HTTPS sendiri untuk kedua alamat ini.
+{$STG_DOMAIN} {
+	import backend buku-angkatan-app:8787 {$STG_PROXY_KEY}
+}
+
+{$PROD_DOMAIN} {
+	import backend buku-angkatan-prod-app:8787 {$PROD_PROXY_KEY}
+}
