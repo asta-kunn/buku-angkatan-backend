@@ -38,22 +38,31 @@ export function migrationUrlProblem(url, { database, variable }) {
 }
 
 /**
+ * Pastikan koneksi menuju database yang dimaksud, sebagai pemiliknya.
+ * @param {import("pg").Client} client
+ * @param {MigrationTarget} target
+ */
+export async function assertTarget(client, target) {
+  // Ditanyakan ke databasenya juga, karena alamat bisa menyesatkan (misalnya lewat tunnel atau PgBouncer).
+  const { rows } = await client.query('SELECT current_database() AS database, current_user AS "user"');
+  const { database, user } = rows[0];
+  if (database !== target.database) {
+    throw new Error(`Ditolak: database yang tersambung bukan ${target.database}.`);
+  }
+  if (user !== target.owner) {
+    // Hak akses bawaan untuk user website hanya berlaku bila tabel dibuat oleh pemilik ini.
+    throw new Error(`Ditolak: harus login sebagai ${target.owner}.`);
+  }
+}
+
+/**
  * Jalankan migrasi yang belum pernah dijalankan, semuanya dalam satu transaksi.
  * @param {import("pg").Client} client koneksi yang sudah tersambung; pemanggil yang menutupnya
  * @param {MigrationTarget} target
  * @returns {Promise<string[]>} nama migrasi yang baru dijalankan
  */
 export async function migrate(client, target) {
-  // Ditanyakan ke databasenya juga, karena alamat bisa menyesatkan (misalnya lewat tunnel atau PgBouncer).
-  const { rows } = await client.query('SELECT current_database() AS database, current_user AS "user"');
-  const { database, user } = rows[0];
-  if (database !== target.database) {
-    throw new Error(`Migrasi ditolak: database yang tersambung bukan ${target.database}.`);
-  }
-  if (user !== target.owner) {
-    // Hak akses bawaan untuk user website hanya berlaku bila tabel dibuat oleh pemilik ini.
-    throw new Error(`Migrasi ditolak: harus login sebagai ${target.owner}.`);
-  }
+  await assertTarget(client, target);
   const done = await runner({
     dbClient: client,
     dir: fileURLToPath(new URL("../migrations", import.meta.url)),

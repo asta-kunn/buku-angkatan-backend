@@ -32,16 +32,17 @@ Persiapan, sekali saja:
 
    ```
    ssh-keygen -t ed25519 -C github-actions -f $HOME\.ssh\buku-angkatan-deploy
-   Get-Content $HOME\.ssh\buku-angkatan-deploy.pub | ssh ec2 "tr -d '\r' >> ~/.ssh/authorized_keys"
+   scp $HOME\.ssh\buku-angkatan-deploy.pub ec2:deploy.pub
+   ssh ec2 "(echo; tr -d '\r' < deploy.pub) >> .ssh/authorized_keys && rm deploy.pub"
    ```
 
 2. Di GitHub, buka Settings > Secrets and variables > Actions > New repository secret, lalu isi tiga secret:
 
-   | Nama              | Isi                                                                         |
-   | ----------------- | --------------------------------------------------------------------------- |
-   | `EC2_HOST`        | IP publik EC2                                                               |
-   | `EC2_SSH_KEY`     | Seluruh isi berkas `buku-angkatan-deploy` (yang tanpa `.pub`)               |
-   | `EC2_KNOWN_HOSTS` | Hasil `ssh-keyscan -t ed25519 <IP EC2>`, supaya server palsu tidak diterima |
+   | Nama              | Isi                                                                                                                                                                                     |
+   | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `EC2_HOST`        | IP publik EC2 saja, tanpa `ubuntu@` dan tanpa spasi                                                                                                                                     |
+   | `EC2_SSH_KEY`     | Seluruh isi berkas `buku-angkatan-deploy` (yang tanpa `.pub`)                                                                                                                           |
+   | `EC2_KNOWN_HOSTS` | Satu baris: IP EC2, spasi, lalu hasil `ssh ec2 "cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub"`. Gunanya menolak server palsu. `ssh-keyscan` bawaan Windows gagal dengan server ini |
 
 3. Buka tab Actions, pilih "CI dan deploy", lalu Run workflow di branch `uat`.
 

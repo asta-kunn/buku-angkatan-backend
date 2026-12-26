@@ -9,6 +9,7 @@ import { visitorIp, type AppBindings, type AppContext } from "./http/request-inf
 import type { WorkerBridge } from "./http/worker-bridge";
 import { createPhotoStore } from "./photos/photo-store";
 import { addAccountRoutes } from "./routes/account";
+import { addAdminRoutes } from "./routes/admin";
 import { addClaimRoutes } from "./routes/claims";
 import { addGoogleLogin } from "./routes/google-login";
 import { addProfileRoutes } from "./routes/profiles";
@@ -59,6 +60,7 @@ export function createApp(config: ServerConfig, bridge: WorkerBridge, db: Databa
   addWhatsAppWebhook(app, config, db, bridge.members);
   const photos = config.photoStorage ? createPhotoStore(config.photoStorage) : null;
   addProfileRoutes(app, config, db, photos, bridge.members);
+  addAdminRoutes(app, config, db, bridge.members);
 
   app.all("*", toWorker);
   return app;

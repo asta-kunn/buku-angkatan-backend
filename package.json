@@ -12,6 +12,8 @@
     "start": "node --env-file-if-exists=.env dist/server.cjs",
     "db:migrate": "node --env-file-if-exists=.env scripts/db-migrate.mjs",
     "db:migrate:prod": "node --env-file-if-exists=.env scripts/db-migrate.mjs production",
+    "db:admin": "node --env-file-if-exists=.env scripts/db-admin.mjs staging",
+    "db:admin:prod": "node --env-file-if-exists=.env scripts/db-admin.mjs production",
     "typecheck": "tsc",
     "lint": "eslint .",
     "format": "prettier --write .",

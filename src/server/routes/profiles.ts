@@ -15,26 +15,17 @@ import {
   type ProfileUpdate,
 } from "../../shared/profile";
 import { emptyResponse, jsonResponse, methodNotAllowed } from "../../worker/http/responses";
-import { findUser, type SignedInUser } from "../account/sessions";
+import type { SignedInUser } from "../account/sessions";
 import type { ServerConfig } from "../config";
 import type { Database } from "../db/database";
+import { RequestError } from "../http/request-error";
 import { requestInfo, type AppBindings, type AppContext } from "../http/request-info";
 import { cleanJpeg } from "../photos/clean-jpeg";
 import type { PhotoFiles, PhotoStore } from "../photos/photo-store";
 import { isPhotoInUse, listProfiles, myProfile, saveProfile, setPhoto } from "../profiles/profiles";
-import { readAccountToken } from "./account";
+import { signedInAnswer } from "./signed-in";
 
 const PHOTO_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-/** Kesalahan yang boleh dijelaskan ke pengguna. */
-class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 async function readUpdate(c: AppContext): Promise<ProfileUpdate> {
   const body = (await c.req.json().catch(() => null)) as Partial<Record<keyof ProfileUpdate, unknown>> | null;
@@ -73,22 +64,7 @@ export function addProfileRoutes(
   photos: PhotoStore | null,
   readMembers: () => Promise<Member[]>,
 ) {
-  const answer = async (c: AppContext, work: (user: SignedInUser) => Promise<Response>) => {
-    const writing = c.req.method !== "GET" && c.req.method !== "HEAD";
-    if (writing && c.req.header("Origin") !== config.siteOrigin) {
-      return jsonResponse({ error: "Permintaan ditolak." }, 403);
-    }
-    try {
-      const token = readAccountToken(config, c);
-      const user = token ? await findUser(db, token) : null;
-      if (!user) return jsonResponse({ error: "Belum masuk." }, 401);
-      return await work(user);
-    } catch (error) {
-      if (error instanceof RequestError) return jsonResponse({ error: error.message }, error.status);
-      console.error("Profil gagal:", error instanceof Error ? error.message : error);
-      return jsonResponse({ error: "Profil sedang tidak bisa dipakai." }, 503);
-    }
-  };
+  const answer = signedInAnswer(config, db, "Profil");
   const asViewer = (c: AppContext, work: () => Promise<Response>) =>
     answer(c, async ({ account }) => {
       if (!account.memberNumber && account.role !== "admin") throw new RequestError(403, "Belum terverifikasi.");
